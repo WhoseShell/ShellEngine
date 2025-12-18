@@ -3,10 +3,6 @@
 #include "Common\DirectXHelper.h"
 
 using namespace Engine;
-using namespace Windows::Foundation;
-using namespace Windows::System::Threading;
-using namespace Concurrency;
-using namespace Windows::UI::Core;
 
 // 加载应用程序时加载并初始化应用程序资产。
 EngineMain::EngineMain(const std::shared_ptr<DX::DeviceResources>& deviceResources) :
@@ -25,14 +21,7 @@ EngineMain::EngineMain(const std::shared_ptr<DX::DeviceResources>& deviceResourc
 
 	m_fpsTextRenderer = std::unique_ptr<SampleFpsTextRenderer>(new SampleFpsTextRenderer(m_deviceResources));
 
-	//添加交互事件监听
-	m_userState = ref new UserState();
-	CoreWindow::GetForCurrentThread()->KeyDown += ref new TypedEventHandler<CoreWindow^, KeyEventArgs^>(m_userState, &UserState::OnKeyDown);
-	CoreWindow::GetForCurrentThread()->KeyUp += ref new TypedEventHandler<CoreWindow^, KeyEventArgs^>(m_userState, &UserState::OnKeyUp); 
-	//CoreWindow::GetForCurrentThread()->PointerMoved += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(m_userState, &UserState::PointerMoved);
-	Windows::Devices::Input::MouseDevice::GetForCurrentView()->MouseMoved +=
-		ref new TypedEventHandler<Windows::Devices::Input::MouseDevice^, Windows::Devices::Input::MouseEventArgs^>(m_userState, &UserState::OnMouseMoved);
-
+	m_userState = std::make_shared<UserState>();
 
 	m_customSceneRenderer->InputUserState(m_userState);
 

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <string>
+#include <vector>
+
 namespace DX 
 {
 	class BaseLoader
@@ -10,9 +13,7 @@ namespace DX
 	protected:
 		Microsoft::WRL::ComPtr<ID3D11Device3> m_d3dDevice;
 
-		Platform::Array<byte>^ ReadData(
-			_In_ Platform::String^ filename
-		);
+		std::vector<uint8_t> ReadData(const std::wstring& filename);
 	};
 
 

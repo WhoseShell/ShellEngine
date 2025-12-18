@@ -3,7 +3,6 @@
 #include "..\Common\DirectXHelper.h"
 
 using namespace std;
-using namespace Windows::Foundation;
 using namespace Engine;
 using namespace DirectX;
 
@@ -11,7 +10,7 @@ Engine::CartoonScene::CartoonScene(const std::shared_ptr<DX::DeviceResources>& d
 	:BaseScene(deviceResources),
 	m_degreesPerSecond(45)
 {
-	m_cartoonRenderer = std::shared_ptr<CartoonRenderer>(new CartoonRenderer(deviceResources, m_mainLoader, m_renderData, m_globalConstantData)); //创建Renderer
+	m_cartoonRenderer = std::shared_ptr<CartoonRenderer>(new CartoonRenderer(deviceResources, m_mainLoader, m_renderData, m_globalConstantData));
 	m_testCB0 = std::shared_ptr<TestConstantBuffer>(new TestConstantBuffer);
 	m_testCB1 = std::shared_ptr<TestConstantBuffer>(new TestConstantBuffer);
 	m_testCB2 = std::shared_ptr<TestConstantBuffer>(new TestConstantBuffer);
@@ -21,8 +20,8 @@ Engine::CartoonScene::CartoonScene(const std::shared_ptr<DX::DeviceResources>& d
 
 void Engine::CartoonScene::CreateWindowSizeDependentResources()
 {
-	Size outputSize = m_deviceResources->GetOutputSize();
-	float aspectRatio = outputSize.Width / outputSize.Height;
+	auto outputSize = m_deviceResources->GetOutputSize();
+	float aspectRatio = outputSize.width / outputSize.height;
 	float fovAngleY = 70.0f * XM_PI / 180.0f;
 
 	if (aspectRatio < 1.0f)
@@ -38,202 +37,151 @@ void Engine::CartoonScene::CreateWindowSizeDependentResources()
 		5000.0f
 	);
 
+
 	XMFLOAT4X4 orientation = m_deviceResources->GetOrientationTransform3D();
+	XMStoreFloat4x4(&m_projection, XMMatrixTranspose(perspectiveMatrix * XMLoadFloat4x4(&orientation)));
 
-	XMMATRIX orientationMatrix = DirectX::XMLoadFloat4x4(&orientation);
-
-	DirectX::XMStoreFloat4x4(
-		&(m_MVPConstantData->projection),
-		perspectiveMatrix * orientationMatrix
-	);
-
-	eye = { 0.0f, 0.0f, -3.0f };
-	at = { 0.0f, 0.0f, 1.0f };
-	up = { 0.0f, 1.0f, 0.0f };
-
-	DirectX::XMStoreFloat4x4(&(m_MVPConstantData->view), XMMatrixLookAtRH(DirectX::XMLoadFloat3(&eye), DirectX::XMLoadFloat3(&at), DirectX::XMLoadFloat3(&up)));
+	// Register our swap chain panel to get independent input pointers for each pointer type.
 }
 
 void Engine::CartoonScene::Init()
 {
-	CreateWindowSizeDependentResources(); // 更新m_constantBufferData;
+	m_globalConstantData->LightColor = DirectX::XMFLOAT4(0.8f, 0.95f, 1.0f, 1.0f);
 
-#pragma region 装配Object
-	for (size_t i = 0; i < 3; i++)
-	{
-		auto currentObj = std::shared_ptr<Object>(new Object);//创建一个渲染对象
+	//initial camera
+	eye = XMFLOAT3(0.0f, 2.0f, -1.0f);
+	at = XMFLOAT3(0.0f, 0.0f, 20.0f);
+	up = XMFLOAT3(0.0f, 1.0f, 0.0f);
 
-		if (i == 0)
-		{
-			shared_ptr<Transform> transform = shared_ptr <Transform>(new Transform);
-			AssembObject(currentObj, L"face", L"face", L"face", transform, 18756);
-		}
-		if (i == 1)
-		{
-			shared_ptr<Transform> transform = shared_ptr <Transform>(new Transform);
-			AssembObject(currentObj, L"cloth", L"cloth", L"cloth", transform, 42108);
-		}
-		if (i == 2)
-		{
-			shared_ptr<Transform> transform = shared_ptr <Transform>(new Transform);
-			AssembObject(currentObj, L"skyBox", L"skyBox", L"skyBox", transform, -1);
-			currentObj->SetScale(3000.0f, 3000.0f, 3000.0f);
-		}
 
-		m_renderData->perObject.push_back(currentObj);//将对象加入对象池
-	}
-#pragma endregion
+	XMVECTOR E = XMLoadFloat3(&eye);
+	XMVECTOR AT = XMLoadFloat3(&at);
+	XMVECTOR UP = XMLoadFloat3(&up);
+
+	XMStoreFloat4x4(&m_view, XMMatrixTranspose(XMMatrixLookAtRH(E, AT, UP)));
+	//SetConstantBuffer
+	CreateGlobalConstantBuffer();
+	ResetScatterProperty();
+
+	//LoadMesh
+	m_mainLoader->m_meshLoader->LoadMesh(L"Assets/Mesh/Sphere.bin", L"sphere", 24);
+	m_mainLoader->m_meshLoader->LoadMesh(L"Assets/Mesh/cloth.bin", L"cloth", 12);
+
+	//Load Texture
+	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets/Texture/cloth.dds", L"cloth");
+	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets/Texture/floor_section1.dds", L"ground");
+	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets/Texture/face_BaseColor.dds", L"face");
+
+	//LoadShader
+
+	//Constant Buffer
+	//m_testConstantBuffer = std::shared_ptr<ConstantBuffer>(new ConstantBuffer(m_deviceResources->GetD3DDevice(), sizeof(TestConstantBuffer)));
+
+	// Creat Material
+
+	D3D11_CULL_MODE cullMode = D3D11_CULL_NONE;
+
+	CreateMaterial(
+		L"clothMat",
+		L"CartoonShader",
+		L"OpaquePass",
+		cullMode,
+		100);
+
+	CreateMaterial(
+		L"groundMat",
+		L"CartoonShader",
+		L"OpaquePass",
+		cullMode,
+		100);
+
+	CreateMaterial(
+		L"faceMat",
+		L"CartoonShader",
+		L"OpaquePass",
+		cullMode,
+		100);
+
+
+	//Creat Object
+	auto groundTransfrom = std::shared_ptr<Transform>(new Transform);
+	groundTransfrom->position = XMFLOAT3(0.0f, 0.0f, 13.0f);
+	groundTransfrom->eulerRotation = XMFLOAT3(0.0f, 0.0f, 0.0f);
+	groundTransfrom->scale = XMFLOAT3(1.0f, 1.0f, 1.0f);
+	auto ground = std::shared_ptr<Object>(new Object);
+	AssembObject(ground, L"ground", L"cloth", L"groundMat", groundTransfrom, 0);
+	m_renderData->perObject.push_back(ground);
+
+	//face
+	auto faceTransfrom = std::shared_ptr<Transform>(new Transform);
+	faceTransfrom->position = XMFLOAT3(0.0f, 0.0f, 20.0f);
+	faceTransfrom->scale = XMFLOAT3(2.0f, 2.0f, 2.0f);
+	auto face = std::shared_ptr<Object>(new Object);
+	AssembObject(face, L"face", L"sphere", L"faceMat", faceTransfrom, 0);
+	m_renderData->perObject.push_back(face);
+
+	auto faceTransfrom2 = std::shared_ptr<Transform>(new Transform);
+	faceTransfrom2->position = XMFLOAT3(0.0f, 0.0f, 4.0f);
+	faceTransfrom2->scale = XMFLOAT3(0.2f, 0.2f, 0.2f);
+	auto face2 = std::shared_ptr<Object>(new Object);
+	AssembObject(face2, L"face2", L"sphere", L"faceMat", faceTransfrom2, 0);
+	m_renderData->perObject.push_back(face2);
+
+	auto faceTransfrom3 = std::shared_ptr<Transform>(new Transform);
+	faceTransfrom3->position = XMFLOAT3(0.0f, 0.0f, 10.0f);
+	faceTransfrom3->scale = XMFLOAT3(0.8f, 0.8f, 0.8f);
+	auto face3 = std::shared_ptr<Object>(new Object);
+	AssembObject(face3, L"face3", L"sphere", L"faceMat", faceTransfrom3, 0);
+	m_renderData->perObject.push_back(face3);
+
+
+
+	CreateWindowSizeDependentResources();
+
+	m_cartoonRenderer->SetConstBuffer(m_globalConstantData);
+	m_cartoonRenderer->SetRenderData(m_renderData);
+	// Register to be notified if the Device is lost or recreated
+	//m_deviceResources->RegisterDeviceNotify(this);
+}
+
+
+void Engine::CartoonScene::LoadResource()
+{
+	//create Pass
+	m_mainLoader->m_passLoader->LoadOpaquePass(L"OpaquePass", L"ScatterSkyPS", L"ScatterSkyVS", m_scatterConstantData, m_globalConstantData, m_MVPConstantData, m_renderData);
+	//LoadShader
+	m_mainLoader->m_shaderLoader->LoadPSandVS(L"Assets/Shader/CartoonVS.cso", L"Assets/Shader/CartoonPS.cso", nullptr, 0, L"CartoonShader");
+
 }
 
 void Engine::CartoonScene::Update(DX::StepTimer const& timer)
 {
-	if (!m_tracking)
-	{
-		Rotate(0.01f);
-		//Rotate(0);
-		m_MVPConstantData->time.x = (float)timer.GetTotalSeconds();
-	}
-	if (m_moveController != nullptr)
-	{
-		m_moveController->MoveCamera(m_MVPConstantData->view, m_userState, eye, at, up);
-	}
+	// Convert degrees to radians, then convert seconds to rotation angle
+	float radiansPerSecond = XMConvertToRadians(m_degreesPerSecond);
+	double totalRotation = timer.GetTotalSeconds() * radiansPerSecond;
+	float radians = static_cast<float>(fmod(totalRotation, XM_2PI));
 
-	//skybox位置跟随相机
-	auto skybox = GetObjectByNmae(L"skyBox");
-	if (skybox != nullptr)
-	{
-		skybox->SetLocation(eye.x, eye.y, eye.z);
-	}
+	// Update the model matrix of the cube.
+	//m_constantBufferData.model = DirectX::XMMatrixTranspose(DirectX::XMMatrixRotationY(radians));
+	//// Render or change device based on D3D device state.
+	//m_deviceResources->RegisterDeviceNotify(this);
 
-	m_testCB0->test.x = 0.0f;
-	m_testCB1->test.x = 0.0f;
-	m_testCB2->test.x = 0.0f;
+	//锟斤拷锟斤拷
+	m_moveController->MoveCamera(m_view, m_userState, eye, at, up);
 
-	ResetScatterProperty();
+	m_cartoonRenderer->Update(timer);
 }
 
 void Engine::CartoonScene::Render()
 {
-	auto context = m_deviceResources->GetD3DDeviceContext();
-
-	m_cartoonRenderer->SetPass(); //设置renderPass
-
-	m_cartoonRenderer->ExecuteSequentially();
-}
-
-void Engine::CartoonScene::LoadResource()
-{
-#pragma region 加载Mesh
-
-	m_mainLoader->m_meshLoader->LoadMesh(L"Assets\\Mesh\\Face.bin", L"face", 60);
-	m_mainLoader->m_meshLoader->LoadMesh(L"Assets\\Mesh\\cloth.bin", L"cloth", 60);
-	m_mainLoader->m_meshLoader->LoadMesh(L"Assets\\Mesh\\Sphere.bin", L"skyBox", 56);
-
-#pragma endregion
-
-#pragma region VS/PS/IA
-
-	D3D11_INPUT_ELEMENT_DESC SCDesc[] =
-	{
-		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "UV", 0, DXGI_FORMAT_R16G16_UNORM, 0, 56, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		//{ "TANGENT", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-	};
-
-	D3D11_INPUT_ELEMENT_DESC SphereDesc[] =
-	{
-		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "COLOR", 0, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "UV", 0, DXGI_FORMAT_R16G16_UNORM, 0, 40, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		//{ "TANGENT", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 32, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-	};
-
-	D3D11_INPUT_ELEMENT_DESC CartoonDesc[] =
-	{
-		{ "POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "NORMAL", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, 12, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "TANGENT", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, 20, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		//{ "BLENDWEIGHT", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, 28, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		//{ "BLENDINDICES", 0, DXGI_FORMAT_R16G16B16A16_SNORM, 0, 44, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		//{ "COLOR", 0, DXGI_FORMAT_R16G16_UNORM, 0, 52, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-		{ "TEXCOORD", 0, DXGI_FORMAT_R16G16_UNORM, 0, 56, D3D11_INPUT_PER_VERTEX_DATA, 0 },
-	};
-
-
-	m_mainLoader->m_shaderLoader->LoadPSandVS(L"SampleVertexShader.cso", L"SamplePixelShader.cso", SCDesc, ARRAYSIZE(SCDesc), L"diffuse");
-	m_mainLoader->m_shaderLoader->LoadPSandVS(L"ScatterSkyVS.cso", L"ScatterSkyPS.cso", SphereDesc, ARRAYSIZE(SphereDesc), L"skyBox");
-	m_mainLoader->m_shaderLoader->LoadPSandVS(L"CartoonVS.cso", L"CartoonPS.cso", CartoonDesc, ARRAYSIZE(CartoonDesc), L"cartoon");
-
-#pragma endregion
-
-#pragma region 加载贴图/shaderResourceView
-
-	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets\\Texture\\face_BaseColor.dds", L"face_BaseColor");
-	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets\\Texture\\cloth.dds", L"cloth_BaseColor");
-	m_mainLoader->m_textureLoader->LoadToSRV(L"Assets\\Texture\\floor_section1.dds", L"skyBox_BaseColor");
-
-#pragma endregion
-
-#pragma region 创建/绑定采样器
-	// 创建采样描述
-	D3D11_SAMPLER_DESC sampDesc;
-	ZeroMemory(&sampDesc, sizeof(sampDesc));
-	sampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	sampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
-	sampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
-	sampDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-	sampDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-	sampDesc.MinLOD = 0;
-	sampDesc.MaxLOD = D3D11_FLOAT32_MAX;
-
-	//创建SampleState
-	ID3D11SamplerState *   m_sampler;
-	m_deviceResources->GetD3DDevice()->CreateSamplerState(
-		&sampDesc,
-		&m_sampler
-	);
-
-	//绑定SampleSate到PS
-	m_deviceResources->GetD3DDeviceContext()->PSSetSamplers(
-		0,
-		1,
-		&m_sampler
-	);
-#pragma endregion
-
-#pragma region 创建Material加入材质池
-	auto faceMat = CreateMaterial(L"face", L"cartoon", L"OpaquePass", D3D11_CULL_FRONT, 2000);
-	faceMat->SetTexture(m_mainLoader->m_textureLoader->GetByName(L"face_BaseColor")->shaderResourceView);
-	faceMat->SetConstantBuffer(L"Test", &*m_testCB0, sizeof(TestConstantBuffer), 1);
-	m_materialPool.push_back(faceMat);
-
-	auto clothMat = CreateMaterial(L"cloth", L"cartoon", L"OpaquePass", D3D11_CULL_FRONT, 2000);
-	clothMat->SetTexture(m_mainLoader->m_textureLoader->GetByName(L"cloth_BaseColor")->shaderResourceView);
-	clothMat->SetConstantBuffer(L"Test", &*m_testCB1, sizeof(TestConstantBuffer), 1);
-	m_materialPool.push_back(clothMat);
-
-	auto skyBoxMat = CreateMaterial(L"skyBox", L"skyBox", L"OpaquePass", D3D11_CULL_BACK, 2100);
-	skyBoxMat->SetTexture(m_mainLoader->m_textureLoader->GetByName(L"skyBox_BaseColor")->shaderResourceView);
-	skyBoxMat->SetConstantBuffer(L"Test", &*m_testCB2, sizeof(TestConstantBuffer), 1);
-	m_materialPool.push_back(skyBoxMat);
-#pragma endregion
+	m_cartoonRenderer->Render(m_view, m_projection);
 
 }
+
 
 void Engine::CartoonScene::Release()
 {
-	m_cartoonRenderer->FrameReleaseSequentially();
-	m_renderData->perObject.clear();
+	// TODO: Replace this with your content's release methods.
+	m_cartoonRenderer->ReleaseDeviceDependentResources();
 }
 
-void Engine::CartoonScene::Rotate(float radians)
-{
-	for (vector<shared_ptr<Object>>::iterator it = m_renderData->perObject.begin(); it != m_renderData->perObject.end(); it++)
-	{
-		if ((*it)->objectName == L"cloth" || (*it)->objectName == L"face")
-		{
-			(*it)->SetRotation((*it)->transform->rotation.x, (*it)->transform->rotation.y + radians, (*it)->transform->rotation.z);
-		}
-	}
-}

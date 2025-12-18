@@ -8,160 +8,52 @@
 #include "pch.h"
 #include "BasicReaderWriter.h"
 
-using namespace Microsoft::WRL;
-using namespace Windows::Storage;
-using namespace Windows::Storage::FileProperties;
-using namespace Windows::Storage::Streams;
-using namespace Windows::Foundation;
-using namespace Windows::ApplicationModel;
-using namespace concurrency;
+#include <filesystem>
+#include <fstream>
+
+using namespace std;
 
 BasicReaderWriter::BasicReaderWriter()
+    : m_location()
 {
-    m_location = Package::Current->InstalledLocation;
 }
 
-BasicReaderWriter::BasicReaderWriter(
-    _In_ Windows::Storage::StorageFolder^ folder
-    )
+BasicReaderWriter::BasicReaderWriter(const wstring& folder)
+    : m_location(folder)
 {
-    m_location = folder;
-    Platform::String^ path = m_location->Path;
-    if (path->Length() == 0)
-    {
-        // Applications are not permitted to access certain
-        // folders, such as the Documents folder, using this
-        // code path.  In such cases, the Path property for
-        // the folder will be an empty string.
-        throw ref new Platform::FailureException();
-    }
 }
 
-Platform::Array<byte>^ BasicReaderWriter::ReadData(
-    _In_ Platform::String^ filename
-    )
+vector<uint8_t> BasicReaderWriter::ReadData(const wstring& filename)
 {
-    CREATEFILE2_EXTENDED_PARAMETERS extendedParams = {0};
-    extendedParams.dwSize = sizeof(CREATEFILE2_EXTENDED_PARAMETERS);
-    extendedParams.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-    extendedParams.dwFileFlags = FILE_FLAG_SEQUENTIAL_SCAN;
-    extendedParams.dwSecurityQosFlags = SECURITY_ANONYMOUS;
-    extendedParams.lpSecurityAttributes = nullptr;
-    extendedParams.hTemplateFile = nullptr;
+    filesystem::path path = m_location.empty() ? filesystem::path(filename) : filesystem::path(m_location) / filename;
 
-    Wrappers::FileHandle file(
-        CreateFile2(
-            filename->Data(),
-            GENERIC_READ,
-            FILE_SHARE_READ,
-            OPEN_EXISTING,
-            &extendedParams
-            )
-        );
-    if (file.Get() == INVALID_HANDLE_VALUE)
+    std::ifstream file(path, ios::in | ios::binary | ios::ate);
+    if (!file)
     {
-        throw ref new Platform::FailureException();
+        throw std::runtime_error("Failed to open file.");
     }
 
-    FILE_STANDARD_INFO fileInfo = {0};
-    if (!GetFileInformationByHandleEx(
-        file.Get(),
-        FileStandardInfo,
-        &fileInfo,
-        sizeof(fileInfo)
-        ))
+    auto fileSize = file.tellg();
+    if (fileSize <= 0)
     {
-        throw ref new Platform::FailureException();
+        return {};
     }
 
-    if (fileInfo.EndOfFile.HighPart != 0)
-    {
-        throw ref new Platform::OutOfMemoryException();
-    }
-
-    Platform::Array<byte>^ fileData = ref new Platform::Array<byte>(fileInfo.EndOfFile.LowPart);
-
-    if (!ReadFile(
-        file.Get(),
-        fileData->Data,
-        fileData->Length,
-        nullptr,
-        nullptr
-        ))
-    {
-        throw ref new Platform::FailureException();
-    }
-
-    return fileData;
+    vector<uint8_t> data(static_cast<size_t>(fileSize));
+    file.seekg(0, ios::beg);
+    file.read(reinterpret_cast<char*>(data.data()), fileSize);
+    return data;
 }
 
-task<Platform::Array<byte>^> BasicReaderWriter::ReadDataAsync(
-    _In_ Platform::String^ filename
-    )
+uint32_t BasicReaderWriter::WriteData(const wstring& filename, const vector<uint8_t>& fileData)
 {
-    return task<StorageFile^>(m_location->GetFileAsync(filename)).then([=](StorageFile^ file)
+    filesystem::path path = m_location.empty() ? filesystem::path(filename) : filesystem::path(m_location) / filename;
+    std::ofstream file(path, ios::out | ios::binary | ios::trunc);
+    if (!file)
     {
-        return FileIO::ReadBufferAsync(file);
-    }).then([=](IBuffer^ buffer)
-    {
-        auto fileData = ref new Platform::Array<byte>(buffer->Length);
-        DataReader::FromBuffer(buffer)->ReadBytes(fileData);
-        return fileData;
-    });
-}
-
-uint32 BasicReaderWriter::WriteData(
-    _In_ Platform::String^ filename,
-    _In_ const Platform::Array<byte>^ fileData
-    )
-{
-    CREATEFILE2_EXTENDED_PARAMETERS extendedParams = {0};
-    extendedParams.dwSize = sizeof(CREATEFILE2_EXTENDED_PARAMETERS);
-    extendedParams.dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
-    extendedParams.dwFileFlags = FILE_FLAG_SEQUENTIAL_SCAN;
-    extendedParams.dwSecurityQosFlags = SECURITY_ANONYMOUS;
-    extendedParams.lpSecurityAttributes = nullptr;
-    extendedParams.hTemplateFile = nullptr;
-
-    Wrappers::FileHandle file(
-        CreateFile2(
-            filename->Data(),
-            GENERIC_WRITE,
-            0,
-            CREATE_ALWAYS,
-            &extendedParams
-            )
-        );
-    if (file.Get() == INVALID_HANDLE_VALUE)
-    {
-        throw ref new Platform::FailureException();
+        throw std::runtime_error("Failed to open file for write.");
     }
 
-    DWORD numBytesWritten;
-    if (
-        !WriteFile(
-            file.Get(),
-            fileData->Data,
-            fileData->Length,
-            &numBytesWritten,
-            nullptr
-            ) ||
-        numBytesWritten != fileData->Length
-        )
-    {
-        throw ref new Platform::FailureException();
-    }
-
-    return numBytesWritten;
-}
-
-task<void> BasicReaderWriter::WriteDataAsync(
-    _In_ Platform::String^ filename,
-    _In_ const Platform::Array<byte>^ fileData
-    )
-{
-    return task<StorageFile^>(m_location->CreateFileAsync(filename, CreationCollisionOption::ReplaceExisting)).then([=](StorageFile^ file)
-    {
-        FileIO::WriteBytesAsync(file, fileData);
-    });
+    file.write(reinterpret_cast<const char*>(fileData.data()), static_cast<std::streamsize>(fileData.size()));
+    return static_cast<uint32_t>(fileData.size());
 }

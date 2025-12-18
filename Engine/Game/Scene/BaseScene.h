@@ -14,7 +14,7 @@ namespace Engine
 			const std::shared_ptr<DX::DeviceResources>& deviceResources
 		);
 
-		void InputUserState(UserState^ ustate);
+		void InputUserState(const std::shared_ptr<UserState>& ustate);
 
 	protected:
 		///////////////////////////////////////////////////////////////////////////
@@ -71,7 +71,7 @@ namespace Engine
 		// state
 
 	protected:
-		UserState^  m_userState;
+		std::shared_ptr<UserState>  m_userState;
 
 		/////////////////////////////////////////////////////////////////////////////
 	};

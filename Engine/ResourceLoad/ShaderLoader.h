@@ -1,6 +1,7 @@
 #pragma once
-#include <ppltasks.h>
 #include "BaseLoader.h"
+#include <memory>
+#include <vector>
 
 
 namespace DX
@@ -21,14 +22,14 @@ namespace DX
 	public:
 		ShaderLoader(const Microsoft::WRL::ComPtr<ID3D11Device3>& d3dDevice);
 		int LoadVertexShader(
-			_In_ Platform::String^ filename, 
+			_In_ const std::wstring& filename, 
 			_In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[], 
 			_In_ uint32 layoutDescNumElements
 		);
-		int LoadPiexelShader(_In_ Platform::String^ filename);
+		int LoadPiexelShader(_In_ const std::wstring& filename);
 		bool LoadPSandVS(
-			_In_ Platform::String^ VSfilename, 
-			_In_ Platform::String^ PSfilename,
+			_In_ const std::wstring& VSfilename, 
+			_In_ const std::wstring& PSfilename,
 			_In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[], 
 			_In_ uint32 layoutDescNumElements, 
 			/*_In_opt_ std::vector<int>& count,*/

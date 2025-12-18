@@ -18,6 +18,7 @@ namespace Engine
 		void CreateWindowSizeDependentResources();
 		void Update();
 		bool Render();
+		std::shared_ptr<UserState> GetUserState() const { return m_userState; }
 
 		// IDeviceNotify
 		virtual void OnDeviceLost();
@@ -36,6 +37,6 @@ namespace Engine
 		DX::StepTimer m_timer;
 
 
-		UserState^ m_userState;
+		std::shared_ptr<UserState> m_userState;
 	};
 }
