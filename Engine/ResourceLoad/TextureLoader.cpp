@@ -13,14 +13,14 @@ TextureLoader::TextureLoader(
 	: BaseLoader(d3dDevice), 
 	SRVLoadCount(0)
 {
-	loader = std::make_unique<BasicLoader>(d3dDevice.Get());
+	loader = ref new BasicLoader(d3dDevice.Get());
 }
 
 int DX::TextureLoader::LoadToSRV(wchar_t const* filename, std::wstring texName)
 {
 	auto srv = std::shared_ptr<SRV>(new SRV());
 	srv->name = texName;
-	loader->LoadTexture(filename, nullptr, &srv->shaderResourceView);
+	loader->LoadTexture(ref new Platform::String(filename), nullptr, &srv->shaderResourceView);
 	SRVPool.push_back(srv);
 	return SRVLoadCount++;
 }
@@ -37,6 +37,7 @@ std::shared_ptr<SRV> DX::TextureLoader::GetByName(std::wstring name)
 	}
 	return nullptr;
 }
+
 
 
 

@@ -9,69 +9,95 @@
 #include "BasicLoader.h"
 #include "BasicShapes.h"
 #include "DDSTextureLoader.h"
-#include "Common\\DirectXHelper.h"
-#include <algorithm>
-#include <filesystem>
+#include "Common\DirectXHelper.h"
 #include <memory>
 
 using namespace Microsoft::WRL;
+using namespace Windows::Storage;
+using namespace Windows::Storage::Streams;
+using namespace Windows::Foundation;
+using namespace Windows::ApplicationModel;
 using namespace std;
-using byte = uint8_t;
+using namespace concurrency;
 
-BasicLoader::BasicLoader(_In_ ID3D11Device* d3dDevice, _In_opt_ IWICImagingFactory2* wicFactory) :
+BasicLoader::BasicLoader(
+    _In_ ID3D11Device* d3dDevice,
+    _In_opt_ IWICImagingFactory2* wicFactory
+    ) :
     m_d3dDevice(d3dDevice),
-    m_wicFactory(wicFactory),
-    m_basicReaderWriter()
+    m_wicFactory(wicFactory)
 {
+    // Create a new BasicReaderWriter to do raw file I/O.
+    m_basicReaderWriter = ref new BasicReaderWriter();
 }
 
 template <class DeviceChildType>
-inline void BasicLoader::SetDebugName(_In_ DeviceChildType* object, _In_ const std::wstring& name)
+inline void BasicLoader::SetDebugName(
+    _In_ DeviceChildType* object,
+    _In_ Platform::String^ name
+    )
 {
 #if defined(_DEBUG)
-    if (!object)
-    {
-        return;
-    }
+    // Only assign debug names in debug builds.
 
-    char nameString[1024]{};
+    char nameString[1024];
     int nameStringLength = WideCharToMultiByte(
         CP_ACP,
         0,
-        name.c_str(),
+        name->Data(),
         -1,
         nameString,
         1024,
         nullptr,
-        nullptr);
+        nullptr
+        );
 
-    const char* finalName = nameString;
-    int finalLength = nameStringLength;
-    char defaultNameString[] = "BasicLoaderObject";
     if (nameStringLength == 0)
     {
-        finalName = defaultNameString;
-        finalLength = static_cast<int>(strlen(defaultNameString));
+        char defaultNameString[] = "BasicLoaderObject";
+        DX::ThrowIfFailed(
+            object->SetPrivateData(
+                WKPDID_D3DDebugObjectName,
+                sizeof(defaultNameString) - 1,
+                defaultNameString
+                )
+            );
     }
-
-    DX::ThrowIfFailed(
-        object->SetPrivateData(
-            WKPDID_D3DDebugObjectName,
-            finalLength - 1,
-            finalName));
+    else
+    {
+        DX::ThrowIfFailed(
+            object->SetPrivateData(
+                WKPDID_D3DDebugObjectName,
+                nameStringLength - 1,
+                nameString
+                )
+            );
+    }
 #endif
 }
 
-std::wstring BasicLoader::GetExtension(_In_ const std::wstring& filename)
+Platform::String^ BasicLoader::GetExtension(
+    _In_ Platform::String^ filename
+    )
 {
-    std::filesystem::path path(filename);
-    auto ext = path.extension().wstring();
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::towlower);
-    if (!ext.empty() && ext.front() == L'.')
+    int lastDotIndex = -1;
+    for (int i = filename->Length() - 1; i >= 0 && lastDotIndex == -1; i--)
     {
-        ext.erase(ext.begin());
+        if (*(filename->Data() + i) == '.')
+        {
+            lastDotIndex = i;
+        }
     }
-    return ext;
+    if (lastDotIndex != -1)
+    {
+        std::unique_ptr<wchar_t[]> extension(new wchar_t[filename->Length() - lastDotIndex]);
+        for (unsigned int i = 0; i < filename->Length() - lastDotIndex; i++)
+        {
+            extension[i] = tolower(*(filename->Data() + lastDotIndex + 1 + i));
+        }
+        return ref new Platform::String(extension.get());
+    }
+    return "";
 }
 
 void BasicLoader::CreateTexture(
@@ -80,7 +106,8 @@ void BasicLoader::CreateTexture(
     _In_ uint32 dataSize,
     _Out_opt_ ID3D11Texture2D** texture,
     _Out_opt_ ID3D11ShaderResourceView** textureView,
-    _In_opt_ const std::wstring& debugName)
+    _In_opt_ Platform::String^ debugName
+    )
 {
     ComPtr<ID3D11ShaderResourceView> shaderResourceView;
     ComPtr<ID3D11Texture2D> texture2D;
@@ -96,7 +123,8 @@ void BasicLoader::CreateTexture(
                 data,
                 dataSize,
                 &resource,
-                nullptr);
+                nullptr
+                );
         }
         else
         {
@@ -105,27 +133,42 @@ void BasicLoader::CreateTexture(
                 data,
                 dataSize,
                 &resource,
-                &shaderResourceView);
+                &shaderResourceView
+                );
         }
 
-        DX::ThrowIfFailed(resource.As(&texture2D));
+        DX::ThrowIfFailed(
+            resource.As(&texture2D)
+            );
     }
     else
     {
         if (m_wicFactory.Get() == nullptr)
         {
+            // A WIC factory object is required in order to load texture
+            // assets stored in non-DDS formats.  If BasicLoader was not
+            // initialized with one, create one as needed.
             DX::ThrowIfFailed(
                 CoCreateInstance(
                     CLSID_WICImagingFactory,
                     nullptr,
                     CLSCTX_INPROC_SERVER,
-                    IID_PPV_ARGS(&m_wicFactory)));
+                    IID_PPV_ARGS(&m_wicFactory)
+                    )
+                );
         }
 
         ComPtr<IWICStream> stream;
-        DX::ThrowIfFailed(m_wicFactory->CreateStream(&stream));
+        DX::ThrowIfFailed(
+            m_wicFactory->CreateStream(&stream)
+            );
 
-        DX::ThrowIfFailed(stream->InitializeFromMemory(data, dataSize));
+        DX::ThrowIfFailed(
+            stream->InitializeFromMemory(
+                data,
+                dataSize
+                )
+            );
 
         ComPtr<IWICBitmapDecoder> bitmapDecoder;
         DX::ThrowIfFailed(
@@ -133,13 +176,19 @@ void BasicLoader::CreateTexture(
                 stream.Get(),
                 nullptr,
                 WICDecodeMetadataCacheOnDemand,
-                &bitmapDecoder));
+                &bitmapDecoder
+                )
+            );
 
         ComPtr<IWICBitmapFrameDecode> bitmapFrame;
-        DX::ThrowIfFailed(bitmapDecoder->GetFrame(0, &bitmapFrame));
+        DX::ThrowIfFailed(
+            bitmapDecoder->GetFrame(0, &bitmapFrame)
+            );
 
         ComPtr<IWICFormatConverter> formatConverter;
-        DX::ThrowIfFailed(m_wicFactory->CreateFormatConverter(&formatConverter));
+        DX::ThrowIfFailed(
+            m_wicFactory->CreateFormatConverter(&formatConverter)
+            );
 
         DX::ThrowIfFailed(
             formatConverter->Initialize(
@@ -148,61 +197,74 @@ void BasicLoader::CreateTexture(
                 WICBitmapDitherTypeNone,
                 nullptr,
                 0.0,
-                WICBitmapPaletteTypeCustom));
+                WICBitmapPaletteTypeCustom
+                )
+            );
 
-        UINT width;
-        UINT height;
-        DX::ThrowIfFailed(formatConverter->GetSize(&width, &height));
+        uint32 width;
+        uint32 height;
+        DX::ThrowIfFailed(
+            bitmapFrame->GetSize(&width, &height)
+            );
 
-        D3D11_TEXTURE2D_DESC desc = {};
-        desc.Width = width;
-        desc.Height = height;
-        desc.MipLevels = desc.ArraySize = 1;
-        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        desc.SampleDesc.Count = 1;
-        desc.Usage = D3D11_USAGE_DEFAULT;
-        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-
-        uint32 rowPitch = width * 4;
-        uint32 imageSize = rowPitch * height;
-
-        std::unique_ptr<byte[]> decodedData(new byte[imageSize]);
+        std::unique_ptr<byte[]> bitmapPixels(new byte[width * height * 4]);
         DX::ThrowIfFailed(
             formatConverter->CopyPixels(
                 nullptr,
-                rowPitch,
-                imageSize,
-                decodedData.get()));
+                width * 4,
+                width * height * 4,
+                bitmapPixels.get()
+                )
+            );
 
-        D3D11_SUBRESOURCE_DATA initData = {};
-        initData.pSysMem = decodedData.get();
-        initData.SysMemPitch = rowPitch;
+        D3D11_SUBRESOURCE_DATA initialData;
+        ZeroMemory(&initialData, sizeof(initialData));
+        initialData.pSysMem = bitmapPixels.get();
+        initialData.SysMemPitch = width * 4;
+        initialData.SysMemSlicePitch = 0;
+
+        CD3D11_TEXTURE2D_DESC textureDesc(
+            DXGI_FORMAT_B8G8R8A8_UNORM,
+            width,
+            height,
+            1,
+            1
+            );
 
         DX::ThrowIfFailed(
-            m_d3dDevice->CreateTexture2D(&desc, &initData, &texture2D));
+            m_d3dDevice->CreateTexture2D(
+                &textureDesc,
+                &initialData,
+                &texture2D
+                )
+            );
 
         if (textureView != nullptr)
         {
-            D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc = {};
-            viewDesc.Format = desc.Format;
-            viewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-            viewDesc.Texture2D.MostDetailedMip = 0;
-            viewDesc.Texture2D.MipLevels = 1;
+            CD3D11_SHADER_RESOURCE_VIEW_DESC shaderResourceViewDesc(
+                texture2D.Get(),
+                D3D11_SRV_DIMENSION_TEXTURE2D
+                );
+
             DX::ThrowIfFailed(
-                m_d3dDevice->CreateShaderResourceView(texture2D.Get(), &viewDesc, &shaderResourceView));
+                m_d3dDevice->CreateShaderResourceView(
+                    texture2D.Get(),
+                    &shaderResourceViewDesc,
+                    &shaderResourceView
+                    )
+                );
         }
     }
+
+    SetDebugName(texture2D.Get(), debugName);
 
     if (texture != nullptr)
     {
         *texture = texture2D.Detach();
-        SetDebugName(*texture, debugName);
     }
-
     if (textureView != nullptr)
     {
         *textureView = shaderResourceView.Detach();
-        SetDebugName(*textureView, debugName + L"_TextureView");
     }
 }
 
@@ -211,7 +273,8 @@ void BasicLoader::CreateInputLayout(
     _In_ uint32 bytecodeSize,
     _In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC* layoutDesc,
     _In_ uint32 layoutDescNumElements,
-    _Out_ ID3D11InputLayout** layout)
+    _Out_ ID3D11InputLayout** layout
+    )
 {
     if (layoutDesc == nullptr)
     {
@@ -229,7 +292,9 @@ void BasicLoader::CreateInputLayout(
                 ARRAYSIZE(basicVertexLayoutDesc),
                 bytecode,
                 bytecodeSize,
-                layout));
+                layout
+                )
+            );
     }
     else
     {
@@ -239,7 +304,9 @@ void BasicLoader::CreateInputLayout(
                 layoutDescNumElements,
                 bytecode,
                 bytecodeSize,
-                layout));
+                layout
+                )
+            );
     }
 }
 
@@ -249,143 +316,558 @@ void BasicLoader::CreateMesh(
     _Out_ ID3D11Buffer** indexBuffer,
     _Out_opt_ uint32* vertexCount,
     _Out_opt_ uint32* indexCount,
-    _In_opt_ const std::wstring& debugName)
+    _In_opt_ Platform::String^ debugName
+    )
 {
-    BasicMeshData mesh = BasicShapes::ReadData(meshData);
+    // The first 4 bytes of the BasicMesh format define the number of vertices in the mesh.
+    uint32 numVertices = *reinterpret_cast<uint32*>(meshData);
 
-    *vertexBuffer = mesh.vertexBuffer.Detach();
+    // The following 4 bytes define the number of indices in the mesh.
+    uint32 numIndices = *reinterpret_cast<uint32*>(meshData + sizeof(uint32));
+
+    // The next segment of the BasicMesh format contains the vertices of the mesh.
+    BasicVertex* vertices = reinterpret_cast<BasicVertex*>(meshData + sizeof(uint32) * 2);
+
+    // The last segment of the BasicMesh format contains the indices of the mesh.
+    uint16* indices = reinterpret_cast<uint16*>(meshData + sizeof(uint32) * 2 + sizeof(BasicVertex) * numVertices);
+
+    // Create the vertex and index buffers with the mesh data.
+
+    D3D11_SUBRESOURCE_DATA vertexBufferData = {0};
+    vertexBufferData.pSysMem = vertices;
+    vertexBufferData.SysMemPitch = 0;
+    vertexBufferData.SysMemSlicePitch = 0;
+    CD3D11_BUFFER_DESC vertexBufferDesc(numVertices * sizeof(BasicVertex), D3D11_BIND_VERTEX_BUFFER);
+    DX::ThrowIfFailed(
+        m_d3dDevice->CreateBuffer(
+            &vertexBufferDesc,
+            &vertexBufferData,
+            vertexBuffer
+            )
+        );
+
+    D3D11_SUBRESOURCE_DATA indexBufferData = {0};
+    indexBufferData.pSysMem = indices;
+    indexBufferData.SysMemPitch = 0;
+    indexBufferData.SysMemSlicePitch = 0;
+    CD3D11_BUFFER_DESC indexBufferDesc(numIndices * sizeof(uint16), D3D11_BIND_INDEX_BUFFER);
+    DX::ThrowIfFailed(
+        m_d3dDevice->CreateBuffer(
+            &indexBufferDesc,
+            &indexBufferData,
+            indexBuffer
+            )
+        );
+
+    SetDebugName(*vertexBuffer, Platform::String::Concat(debugName, "_VertexBuffer"));
+    SetDebugName(*indexBuffer, Platform::String::Concat(debugName, "_IndexBuffer"));
+
     if (vertexCount != nullptr)
     {
-        *vertexCount = mesh.vertexCount;
+        *vertexCount = numVertices;
     }
-    SetDebugName(*vertexBuffer, debugName + L"_VertexBuffer");
-
-    *indexBuffer = mesh.indexBuffer.Detach();
     if (indexCount != nullptr)
     {
-        *indexCount = mesh.indexCount;
+        *indexCount = numIndices;
     }
-    SetDebugName(*indexBuffer, debugName + L"_IndexBuffer");
 }
 
-void BasicLoader::LoadTexture(_In_ const std::wstring& filename, _Out_opt_ ID3D11Texture2D** texture, _Out_opt_ ID3D11ShaderResourceView** textureView)
+void BasicLoader::LoadTexture(
+    _In_ Platform::String^ filename,
+    _Out_opt_ ID3D11Texture2D** texture,
+    _Out_opt_ ID3D11ShaderResourceView** textureView
+    )
 {
-    auto textureData = m_basicReaderWriter.ReadData(filename);
-    CreateTexture(GetExtension(filename) == L"dds", textureData.data(), static_cast<uint32>(textureData.size()), texture, textureView, filename);
+    Platform::Array<byte>^ textureData = m_basicReaderWriter->ReadData(filename);
+
+    CreateTexture(
+        GetExtension(filename) == "dds",
+        textureData->Data,
+        textureData->Length,
+        texture,
+        textureView,
+        filename
+        );
+}
+
+task<void> BasicLoader::LoadTextureAsync(
+    _In_ Platform::String^ filename,
+    _Out_opt_ ID3D11Texture2D** texture,
+    _Out_opt_ ID3D11ShaderResourceView** textureView
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ textureData)
+    {
+        CreateTexture(
+            GetExtension(filename) == "dds",
+            textureData->Data,
+            textureData->Length,
+            texture,
+            textureView,
+            filename
+            );
+    });
 }
 
 void BasicLoader::LoadShader(
-    _In_ const std::wstring& filename,
+    _In_ Platform::String^ filename,
     _In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[],
     _In_ uint32 layoutDescNumElements,
     _Out_ ID3D11VertexShader** shader,
-    _Out_opt_ ID3D11InputLayout** layout)
+    _Out_opt_ ID3D11InputLayout** layout
+    )
 {
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
     DX::ThrowIfFailed(
         m_d3dDevice->CreateVertexShader(
-            bytecode.data(),
-            bytecode.size(),
+            bytecode->Data,
+            bytecode->Length,
             nullptr,
-            shader));
+            shader
+            )
+        );
+
+    SetDebugName(*shader, filename);
+
     if (layout != nullptr)
     {
-        CreateInputLayout(bytecode.data(), static_cast<uint32>(bytecode.size()), layoutDesc, layoutDescNumElements, layout);
+        CreateInputLayout(
+            bytecode->Data,
+            bytecode->Length,
+            layoutDesc,
+            layoutDescNumElements,
+            layout
+            );
+
+        SetDebugName(*layout, filename);
     }
-    SetDebugName(*shader, filename);
 }
 
-void BasicLoader::LoadShader(_In_ const std::wstring& filename, _Out_ ID3D11PixelShader** shader)
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[],
+    _In_ uint32 layoutDescNumElements,
+    _Out_ ID3D11VertexShader** shader,
+    _Out_opt_ ID3D11InputLayout** layout
+    )
 {
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
-    DX::ThrowIfFailed(
-        m_d3dDevice->CreatePixelShader(
-            bytecode.data(),
-            bytecode.size(),
-            nullptr,
-            shader));
-    SetDebugName(*shader, filename);
-}
+    // This method assumes that the lifetime of input arguments may be shorter
+    // than the duration of this task.  In order to ensure accurate results, a
+    // copy of all arguments passed by pointer must be made.  The method then
+    // ensures that the lifetime of the copied data exceeds that of the task.
 
-void BasicLoader::LoadShader(_In_ const std::wstring& filename, _Out_ ID3D11ComputeShader** shader)
-{
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
-    DX::ThrowIfFailed(
-        m_d3dDevice->CreateComputeShader(
-            bytecode.data(),
-            bytecode.size(),
-            nullptr,
-            shader));
-    SetDebugName(*shader, filename);
-}
+    // Create copies of the layoutDesc array as well as the SemanticName strings,
+    // both of which are pointers to data whose lifetimes may be shorter than that
+    // of this method's task.
+    shared_ptr<vector<D3D11_INPUT_ELEMENT_DESC>> layoutDescCopy;
+    shared_ptr<vector<string>> layoutDescSemanticNamesCopy;
+    if (layoutDesc != nullptr)
+    {
+        layoutDescCopy.reset(
+            new vector<D3D11_INPUT_ELEMENT_DESC>(
+                layoutDesc,
+                layoutDesc + layoutDescNumElements
+                )
+            );
 
-void BasicLoader::LoadShader(_In_ const std::wstring& filename, _Out_ ID3D11GeometryShader** shader)
-{
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
-    DX::ThrowIfFailed(
-        m_d3dDevice->CreateGeometryShader(
-            bytecode.data(),
-            bytecode.size(),
-            nullptr,
-            shader));
-    SetDebugName(*shader, filename);
+        layoutDescSemanticNamesCopy.reset(
+            new vector<string>(layoutDescNumElements)
+            );
+
+        for (uint32 i = 0; i < layoutDescNumElements; i++)
+        {
+            layoutDescSemanticNamesCopy->at(i).assign(layoutDesc[i].SemanticName);
+        }
+    }
+
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateVertexShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+
+        if (layout != nullptr)
+        {
+            if (layoutDesc != nullptr)
+            {
+                // Reassign the SemanticName elements of the layoutDesc array copy to point
+                // to the corresponding copied strings. Performing the assignment inside the
+                // lambda body ensures that the lambda will take a reference to the shared_ptr
+                // that holds the data.  This will guarantee that the data is still valid when
+                // CreateInputLayout is called.
+                for (uint32 i = 0; i < layoutDescNumElements; i++)
+                {
+                    layoutDescCopy->at(i).SemanticName = layoutDescSemanticNamesCopy->at(i).c_str();
+                }
+            }
+
+            CreateInputLayout(
+                bytecode->Data,
+                bytecode->Length,
+                layoutDesc == nullptr ? nullptr : layoutDescCopy->data(),
+                layoutDescNumElements,
+                layout
+                );
+
+            SetDebugName(*layout, filename);
+        }
+    });
 }
 
 void BasicLoader::LoadShader(
-    _In_ const std::wstring& filename,
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11PixelShader** shader
+    )
+{
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
+    DX::ThrowIfFailed(
+        m_d3dDevice->CreatePixelShader(
+            bytecode->Data,
+            bytecode->Length,
+            nullptr,
+            shader
+            )
+        );
+
+    SetDebugName(*shader, filename);
+}
+
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11PixelShader** shader
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreatePixelShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
+}
+
+void BasicLoader::LoadShader(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11ComputeShader** shader
+    )
+{
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
+    DX::ThrowIfFailed(
+        m_d3dDevice->CreateComputeShader(
+            bytecode->Data,
+            bytecode->Length,
+            nullptr,
+            shader
+            )
+        );
+
+    SetDebugName(*shader, filename);
+}
+
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11ComputeShader** shader
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateComputeShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
+}
+
+void BasicLoader::LoadShader(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11GeometryShader** shader
+    )
+{
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
+    DX::ThrowIfFailed(
+        m_d3dDevice->CreateGeometryShader(
+            bytecode->Data,
+            bytecode->Length,
+            nullptr,
+            shader
+            )
+        );
+
+    SetDebugName(*shader, filename);
+}
+
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11GeometryShader** shader
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateGeometryShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
+}
+
+void BasicLoader::LoadShader(
+    _In_ Platform::String^ filename,
     _In_reads_opt_(numEntries) const D3D11_SO_DECLARATION_ENTRY* streamOutDeclaration,
     _In_ uint32 numEntries,
     _In_reads_opt_(numStrides) const uint32* bufferStrides,
     _In_ uint32 numStrides,
     _In_ uint32 rasterizedStream,
-    _Out_ ID3D11GeometryShader** shader)
+    _Out_ ID3D11GeometryShader** shader
+    )
 {
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
     DX::ThrowIfFailed(
         m_d3dDevice->CreateGeometryShaderWithStreamOutput(
-            bytecode.data(),
-            bytecode.size(),
+            bytecode->Data,
+            bytecode->Length,
             streamOutDeclaration,
             numEntries,
             bufferStrides,
             numStrides,
             rasterizedStream,
             nullptr,
-            shader));
+            shader
+            )
+        );
+
     SetDebugName(*shader, filename);
 }
 
-void BasicLoader::LoadShader(_In_ const std::wstring& filename, _Out_ ID3D11HullShader** shader)
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _In_reads_opt_(numEntries) const D3D11_SO_DECLARATION_ENTRY* streamOutDeclaration,
+    _In_ uint32 numEntries,
+    _In_reads_opt_(numStrides) const uint32* bufferStrides,
+    _In_ uint32 numStrides,
+    _In_ uint32 rasterizedStream,
+    _Out_ ID3D11GeometryShader** shader
+    )
 {
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
+    // This method assumes that the lifetime of input arguments may be shorter
+    // than the duration of this task.  In order to ensure accurate results, a
+    // copy of all arguments passed by pointer must be made.  The method then
+    // ensures that the lifetime of the copied data exceeds that of the task.
+
+    // Create copies of the streamOutDeclaration array as well as the SemanticName
+    // strings, both of which are pointers to data whose lifetimes may be shorter
+    // than that of this method's task.
+    shared_ptr<vector<D3D11_SO_DECLARATION_ENTRY>> streamOutDeclarationCopy;
+    shared_ptr<vector<string>> streamOutDeclarationSemanticNamesCopy;
+    if (streamOutDeclaration != nullptr)
+    {
+        streamOutDeclarationCopy.reset(
+            new vector<D3D11_SO_DECLARATION_ENTRY>(
+                streamOutDeclaration,
+                streamOutDeclaration + numEntries
+                )
+            );
+
+        streamOutDeclarationSemanticNamesCopy.reset(
+            new vector<string>(numEntries)
+            );
+
+        for (uint32 i = 0; i < numEntries; i++)
+        {
+            streamOutDeclarationSemanticNamesCopy->at(i).assign(streamOutDeclaration[i].SemanticName);
+        }
+    }
+    
+    // Create a copy of the bufferStrides array, which is a pointer to data
+    // whose lifetime may be shorter than that of this method's task.
+    shared_ptr<vector<uint32>> bufferStridesCopy;
+    if (bufferStrides != nullptr)
+    {
+        bufferStridesCopy.reset(
+            new vector<uint32>(
+                bufferStrides,
+                bufferStrides + numStrides
+                )
+            );
+    }
+
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        if (streamOutDeclaration != nullptr)
+        {
+            // Reassign the SemanticName elements of the streamOutDeclaration array copy to
+            // point to the corresponding copied strings. Performing the assignment inside the
+            // lambda body ensures that the lambda will take a reference to the shared_ptr
+            // that holds the data.  This will guarantee that the data is still valid when
+            // CreateGeometryShaderWithStreamOutput is called.
+            for (uint32 i = 0; i < numEntries; i++)
+            {
+                streamOutDeclarationCopy->at(i).SemanticName = streamOutDeclarationSemanticNamesCopy->at(i).c_str();
+            }
+        }
+
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateGeometryShaderWithStreamOutput(
+                bytecode->Data,
+                bytecode->Length,
+                streamOutDeclaration == nullptr ? nullptr : streamOutDeclarationCopy->data(),
+                numEntries,
+                bufferStrides == nullptr ? nullptr : bufferStridesCopy->data(),
+                numStrides,
+                rasterizedStream,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
+}
+
+void BasicLoader::LoadShader(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11HullShader** shader
+    )
+{
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
     DX::ThrowIfFailed(
         m_d3dDevice->CreateHullShader(
-            bytecode.data(),
-            bytecode.size(),
+            bytecode->Data,
+            bytecode->Length,
             nullptr,
-            shader));
+            shader
+            )
+        );
+
     SetDebugName(*shader, filename);
 }
 
-void BasicLoader::LoadShader(_In_ const std::wstring& filename, _Out_ ID3D11DomainShader** shader)
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11HullShader** shader
+    )
 {
-    auto bytecode = m_basicReaderWriter.ReadData(filename);
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateHullShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
+}
+
+void BasicLoader::LoadShader(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11DomainShader** shader
+    )
+{
+    Platform::Array<byte>^ bytecode = m_basicReaderWriter->ReadData(filename);
+
     DX::ThrowIfFailed(
         m_d3dDevice->CreateDomainShader(
-            bytecode.data(),
-            bytecode.size(),
+            bytecode->Data,
+            bytecode->Length,
             nullptr,
-            shader));
+            shader
+            )
+        );
+
     SetDebugName(*shader, filename);
+}
+
+task<void> BasicLoader::LoadShaderAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11DomainShader** shader
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ bytecode)
+    {
+        DX::ThrowIfFailed(
+            m_d3dDevice->CreateDomainShader(
+                bytecode->Data,
+                bytecode->Length,
+                nullptr,
+                shader
+                )
+            );
+
+        SetDebugName(*shader, filename);
+    });
 }
 
 void BasicLoader::LoadMesh(
-    _In_ const std::wstring& filename,
+    _In_ Platform::String^ filename,
     _Out_ ID3D11Buffer** vertexBuffer,
     _Out_ ID3D11Buffer** indexBuffer,
     _Out_opt_ uint32* vertexCount,
-    _Out_opt_ uint32* indexCount)
+    _Out_opt_ uint32* indexCount
+    )
 {
-    auto meshData = m_basicReaderWriter.ReadData(filename);
-    CreateMesh(meshData.data(), vertexBuffer, indexBuffer, vertexCount, indexCount, filename);
+    Platform::Array<byte>^ meshData = m_basicReaderWriter->ReadData(filename);
+
+    CreateMesh(
+        meshData->Data,
+        vertexBuffer,
+        indexBuffer,
+        vertexCount,
+        indexCount,
+        filename
+        );
+}
+
+task<void> BasicLoader::LoadMeshAsync(
+    _In_ Platform::String^ filename,
+    _Out_ ID3D11Buffer** vertexBuffer,
+    _Out_ ID3D11Buffer** indexBuffer,
+    _Out_opt_ uint32* vertexCount,
+    _Out_opt_ uint32* indexCount
+    )
+{
+    return m_basicReaderWriter->ReadDataAsync(filename).then([=](const Platform::Array<byte>^ meshData)
+    {
+        CreateMesh(
+            meshData->Data,
+            vertexBuffer,
+            indexBuffer,
+            vertexCount,
+            indexCount,
+            filename
+            );
+    });
 }

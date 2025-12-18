@@ -21,12 +21,12 @@ namespace DX
 		{
 			if (!QueryPerformanceFrequency(&m_qpcFrequency))
 			{
-				throw std::runtime_error("QueryPerformanceFrequency failed.");
+				throw ref new Platform::FailureException();
 			}
 
 			if (!QueryPerformanceCounter(&m_qpcLastTime))
 			{
-				throw std::runtime_error("QueryPerformanceCounter failed.");
+				throw ref new Platform::FailureException();
 			}
 
 			// 将最大增量初始化为 1/10 秒。
@@ -61,14 +61,14 @@ namespace DX
 		static uint64 SecondsToTicks(double seconds)		{ return static_cast<uint64>(seconds * TicksPerSecond); }
 
 		// 在故意中断计时(例如，阻止性 IO 操作)之后
-			// 调用此函数以避免固定时间步长逻辑尝试一系列弥补
-			// Update 调用。
+		// 调用此函数以避免固定时间步长逻辑尝试一系列弥补
+		// Update 调用。
 
 		void ResetElapsedTime()
 		{
 			if (!QueryPerformanceCounter(&m_qpcLastTime))
 			{
-				throw std::runtime_error("QueryPerformanceCounter failed.");
+				throw ref new Platform::FailureException();
 			}
 
 			m_leftOverTicks = 0;
@@ -86,7 +86,7 @@ namespace DX
 
 			if (!QueryPerformanceCounter(&currentTime))
 			{
-				throw std::runtime_error("QueryPerformanceCounter failed.");
+				throw ref new Platform::FailureException();
 			}
 
 			uint64 timeDelta = currentTime.QuadPart - m_qpcLastTime.QuadPart;

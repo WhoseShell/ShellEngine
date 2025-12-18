@@ -627,7 +627,7 @@ static void FillInitData(
 {
     if (!bitData || !initData)
     {
-        throw std::invalid_argument("Invalid texture filename");
+        throw ref new Platform::InvalidArgumentException();
     }
 
     skipMip = 0;
@@ -675,7 +675,7 @@ static void FillInitData(
 
             if (pSrcBits + (NumBytes*d) > pEndBits)
             {
-                throw std::out_of_range("Texture metadata out of bounds");
+                throw ref new Platform::OutOfBoundsException();
             }
 
             pSrcBits += NumBytes * d;
@@ -700,7 +700,7 @@ static void FillInitData(
 
     if (!index)
     {
-        throw std::runtime_error("Failed to open file");
+        throw ref new Platform::FailureException();
     }
 }
 
@@ -971,12 +971,12 @@ static void CreateTextureFromDDS(
         arraySize = d3d10ext->arraySize;
         if (arraySize == 0)
         {
-            throw std::runtime_error("Failed to create texture");
+            throw ref new Platform::FailureException();
         }
 
         if (BitsPerPixel(d3d10ext->dxgiFormat) == 0)
         {
-            throw std::runtime_error("Failed to create shader resource view");
+            throw ref new Platform::FailureException();
         }
 
         format = d3d10ext->dxgiFormat;
@@ -987,7 +987,7 @@ static void CreateTextureFromDDS(
             // D3DX writes 1D textures with a fixed Height of 1
             if ((header->flags & DDS_HEIGHT) && height != 1)
             {
-                throw std::runtime_error("Failed to create texture from memory");
+                throw ref new Platform::FailureException();
             }
             height = depth = 1;
             break;
@@ -1004,17 +1004,17 @@ static void CreateTextureFromDDS(
         case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
             if (!(header->flags & DDS_HEADER_FLAGS_VOLUME))
             {
-                throw std::runtime_error("Failed to create shader resource view from memory");
+                throw ref new Platform::FailureException();
             }
 
             if (arraySize > 1)
             {
-                throw std::runtime_error("Failed to create shader resource view");
+                throw ref new Platform::FailureException();
             }
             break;
 
         default:
-            throw std::runtime_error("DirectX 12 not supported in this loader");
+            return throw ref new Platform::FailureException();
         }
 
         resDim = d3d10ext->resourceDimension;
@@ -1025,7 +1025,7 @@ static void CreateTextureFromDDS(
 
         if (format == DXGI_FORMAT_UNKNOWN)
         {
-            throw std::runtime_error("DirectX 12 not supported in this loader");
+            return throw ref new Platform::FailureException();
         }
 
         if (header->flags & DDS_HEADER_FLAGS_VOLUME)
@@ -1039,7 +1039,7 @@ static void CreateTextureFromDDS(
                 // We require all six faces to be defined
                 if ((header->caps2 & DDS_CUBEMAP_ALLFACES) != DDS_CUBEMAP_ALLFACES)
                 {
-                    throw std::runtime_error("Failed to create texture");
+                    return throw ref new Platform::FailureException();
                 }
 
                 arraySize = 6;
@@ -1058,7 +1058,7 @@ static void CreateTextureFromDDS(
     // Bound sizes (for security purposes we don't trust DDS file metadata larger than the D3D 11.x hardware requirements)
     if (mipCount > D3D11_REQ_MIP_LEVELS)
     {
-        throw std::runtime_error("Failed to create shader resource view");
+        return throw ref new Platform::FailureException();
     }
 
     switch (resDim)
@@ -1067,7 +1067,7 @@ static void CreateTextureFromDDS(
             if ((arraySize > D3D11_REQ_TEXTURE1D_ARRAY_AXIS_DIMENSION) ||
                 (width > D3D11_REQ_TEXTURE1D_U_DIMENSION))
             {
-                throw std::runtime_error("Failed to create texture");
+                return throw ref new Platform::FailureException();
             }
             break;
 
@@ -1079,14 +1079,14 @@ static void CreateTextureFromDDS(
                     (width > D3D11_REQ_TEXTURECUBE_DIMENSION) ||
                     (height > D3D11_REQ_TEXTURECUBE_DIMENSION))
                 {
-                    throw std::runtime_error("Failed to create texture");
+                    return throw ref new Platform::FailureException();
                 }
             }
             else if ((arraySize > D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION) ||
                     (width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION) ||
                     (height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION))
             {
-                throw std::runtime_error("Failed to create shader resource view");
+                return throw ref new Platform::FailureException();
             }
             break;
 
@@ -1096,7 +1096,7 @@ static void CreateTextureFromDDS(
                 (height > D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION) ||
                 (depth > D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION))
             {
-                throw std::runtime_error("Failed to create shader resource view");
+                return throw ref new Platform::FailureException();
             }
             break;
     }
@@ -1235,19 +1235,19 @@ void CreateDDSTextureFromMemoryEx(
 
     if (!d3dDevice || !ddsData || (!texture && !textureView))
     {
-        throw std::invalid_argument("Invalid texture metadata");
+        throw ref new Platform::InvalidArgumentException();
     }
 
     // Validate DDS file in memory
     if (ddsDataSize < (sizeof(uint32) + sizeof(DDS_HEADER)))
     {
-        throw std::runtime_error("Failed to create texture");
+        throw ref new Platform::FailureException();
     }
 
     uint32 dwMagicNumber = *(const uint32*)(ddsData);
     if (dwMagicNumber != DDS_MAGIC)
     {
-        throw std::runtime_error("Failed to create shader resource view");
+        throw ref new Platform::FailureException();
     }
 
     auto header = reinterpret_cast<const DDS_HEADER*>(ddsData + sizeof(uint32));
@@ -1256,7 +1256,7 @@ void CreateDDSTextureFromMemoryEx(
     if (header->size != sizeof(DDS_HEADER) ||
         header->ddspf.size != sizeof(DDS_PIXELFORMAT))
     {
-        throw std::runtime_error("Failed to create texture");
+        throw ref new Platform::FailureException();
     }
 
     // Check for DX10 extension
@@ -1267,7 +1267,7 @@ void CreateDDSTextureFromMemoryEx(
         // Must be long enough for both headers and magic value
         if (ddsDataSize < (sizeof(DDS_HEADER) + sizeof(uint32) + sizeof(DDS_HEADER_DXT10)))
         {
-            throw std::runtime_error("Failed to create shader resource view");
+            throw ref new Platform::FailureException();
         }
 
         bDXT10Header = true;

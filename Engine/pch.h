@@ -1,6 +1,5 @@
 ﻿#pragma once
 
-#include <windows.h>
 #include <wrl.h>
 #include <wrl/client.h>
 #include <dxgi1_4.h>
@@ -12,6 +11,5 @@
 #include <DirectXColors.h>
 #include <DirectXMath.h>
 #include <memory>
-#include <stdexcept>
-#include <string>
-#include <vector>
+#include <agile.h>
+#include <concrt.h>
