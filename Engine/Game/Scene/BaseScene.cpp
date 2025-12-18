@@ -15,7 +15,7 @@ Engine::BaseScene::BaseScene(const std::shared_ptr<DX::DeviceResources>& deviceR
 	CreateGlobalConstantBuffer();
 }
 
-void Engine::BaseScene::InputUserState(UserState^ ustate)
+void Engine::BaseScene::InputUserState(const std::shared_ptr<UserState>& ustate)
 {
 	m_userState = ustate;
 }
@@ -142,5 +142,4 @@ void Engine::BaseScene::CreateGlobalConstantBuffer()
 		)
 	);
 }
-
 

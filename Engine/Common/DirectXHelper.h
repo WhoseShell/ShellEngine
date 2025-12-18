@@ -1,6 +1,7 @@
 ﻿#pragma once
 
-#include <ppltasks.h>	// 对于 create_task
+#include <fstream>
+#include <vector>
 
 namespace DX
 {
@@ -8,29 +9,8 @@ namespace DX
 	{
 		if (FAILED(hr))
 		{
-			// 在此行中设置断点，以捕获 Win32 API 错误。
-			throw Platform::Exception::CreateException(hr);
+			throw std::runtime_error("DirectX call failed.");
 		}
-	}
-
-	// 从二进制文件中执行异步读取操作的函数。
-	inline Concurrency::task<std::vector<byte>> ReadDataAsync(const std::wstring& filename)
-	{
-		using namespace Windows::Storage;
-		using namespace Concurrency;
-
-		auto folder = Windows::ApplicationModel::Package::Current->InstalledLocation;
-
-		return create_task(folder->GetFileAsync(Platform::StringReference(filename.c_str()))).then([] (StorageFile^ file) 
-		{
-			return FileIO::ReadBufferAsync(file);
-		}).then([] (Streams::IBuffer^ fileBuffer) -> std::vector<byte> 
-		{
-			std::vector<byte> returnBuffer;
-			returnBuffer.resize(fileBuffer->Length);
-			Streams::DataReader::FromBuffer(fileBuffer)->ReadBytes(Platform::ArrayReference<byte>(returnBuffer.data(), fileBuffer->Length));
-			return returnBuffer;
-		});
 	}
 
 	// 将使用与设备无关的像素(DIP)表示的长度转换为使用物理像素表示的长度。

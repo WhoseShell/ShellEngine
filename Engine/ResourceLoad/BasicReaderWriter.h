@@ -7,36 +7,21 @@
 
 #pragma once
 
-#include <ppltasks.h>
+#include <cstdint>
+#include <string>
+#include <vector>
 
 // A simple reader/writer class that provides support for reading and writing
-// files on disk. Provides synchronous and asynchronous methods.
-ref class BasicReaderWriter
+// files on disk.
+class BasicReaderWriter
 {
-private:
-    Windows::Storage::StorageFolder^ m_location;
-
-internal:
+public:
     BasicReaderWriter();
-    BasicReaderWriter(
-        _In_ Windows::Storage::StorageFolder^ folder
-        );
+    explicit BasicReaderWriter(const std::wstring& folder);
 
-    Platform::Array<byte>^ ReadData(
-        _In_ Platform::String^ filename
-        );
+    std::vector<uint8_t> ReadData(const std::wstring& filename);
+    uint32_t WriteData(const std::wstring& filename, const std::vector<uint8_t>& fileData);
 
-    concurrency::task<Platform::Array<byte>^> ReadDataAsync(
-        _In_ Platform::String^ filename
-        );
-
-    uint32 WriteData(
-        _In_ Platform::String^ filename,
-        _In_ const Platform::Array<byte>^ fileData
-        );
-
-    concurrency::task<void> WriteDataAsync(
-        _In_ Platform::String^ filename,
-        _In_ const Platform::Array<byte>^ fileData
-        );
+private:
+    std::wstring m_location;
 };

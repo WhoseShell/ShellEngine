@@ -1,196 +1,145 @@
 ﻿#include "pch.h"
 #include "App.h"
 
-#include <ppltasks.h>
-
 using namespace Engine;
 
-using namespace concurrency;
-using namespace Windows::ApplicationModel;
-using namespace Windows::ApplicationModel::Core;
-using namespace Windows::ApplicationModel::Activation;
-using namespace Windows::UI::Core;
-using namespace Windows::UI::Input;
-using namespace Windows::System;
-using namespace Windows::Foundation;
-using namespace Windows::Graphics::Display;
-
-// 主函数仅用于初始化我们的 IFrameworkView 类。
-[Platform::MTAThread]
-int main(Platform::Array<Platform::String^>^)
+namespace
 {
-	auto direct3DApplicationSource = ref new Direct3DApplicationSource();
-	CoreApplication::Run(direct3DApplicationSource);
-	return 0;
-}
-
-IFrameworkView^ Direct3DApplicationSource::CreateView()
-{
-	return ref new App();
-}
-
-App::App() :
-	m_windowClosed(false),
-	m_windowVisible(true)
-{
-}
-
-// 创建 IFrameworkView 时调用的第一个方法。
-void App::Initialize(CoreApplicationView^ applicationView)
-{
-	// 注册应用程序生命周期的事件处理程序。此示例包括 Activated，因此我们
-	// 可激活 CoreWindow 并开始在窗口上渲染。
-	applicationView->Activated +=
-		ref new TypedEventHandler<CoreApplicationView^, IActivatedEventArgs^>(this, &App::OnActivated);
-
-	CoreApplication::Suspending +=
-		ref new EventHandler<SuspendingEventArgs^>(this, &App::OnSuspending);
-
-	CoreApplication::Resuming +=
-		ref new EventHandler<Platform::Object^>(this, &App::OnResuming);
-
-	// 此时，我们具有访问设备的权限。
-	// 我们可创建与设备相关的资源。
-	m_deviceResources = std::make_shared<DX::DeviceResources>();
-}
-
-// 创建(或重新创建) CoreWindow 对象时调用。
-void App::SetWindow(CoreWindow^ window)
-{
-	window->SizeChanged += 
-		ref new TypedEventHandler<CoreWindow^, WindowSizeChangedEventArgs^>(this, &App::OnWindowSizeChanged);
-
-	window->VisibilityChanged +=
-		ref new TypedEventHandler<CoreWindow^, VisibilityChangedEventArgs^>(this, &App::OnVisibilityChanged);
-
-	window->Closed += 
-		ref new TypedEventHandler<CoreWindow^, CoreWindowEventArgs^>(this, &App::OnWindowClosed);
-
-	DisplayInformation^ currentDisplayInformation = DisplayInformation::GetForCurrentView();
-
-	currentDisplayInformation->DpiChanged +=
-		ref new TypedEventHandler<DisplayInformation^, Object^>(this, &App::OnDpiChanged);
-
-	currentDisplayInformation->OrientationChanged +=
-		ref new TypedEventHandler<DisplayInformation^, Object^>(this, &App::OnOrientationChanged);
-
-	DisplayInformation::DisplayContentsInvalidated +=
-		ref new TypedEventHandler<DisplayInformation^, Object^>(this, &App::OnDisplayContentsInvalidated);
-
-	m_deviceResources->SetWindow(window);
-}
-
-// 初始化场景资源或加载之前保存的应用程序状态。
-void App::Load(Platform::String^ entryPoint)
-{
-	if (m_main == nullptr)
+	LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 	{
-		m_main = std::unique_ptr<EngineMain>(new EngineMain(m_deviceResources));
-	}
-}
-
-// 将在窗口处于活动状态后调用此方法。
-void App::Run()
-{
-	while (!m_windowClosed)
-	{
-		if (m_windowVisible)
+		App* app = reinterpret_cast<App*>(GetWindowLongPtr(hwnd, GWLP_USERDATA));
+		switch (uMsg)
 		{
-			CoreWindow::GetForCurrentThread()->Dispatcher->ProcessEvents(CoreProcessEventsOption::ProcessAllIfPresent);
-
-			m_main->Update();
-
-			if (m_main->Render())
+		case WM_DESTROY:
+			PostQuitMessage(0);
+			return 0;
+		case WM_SIZE:
+			if (app && app->m_deviceResources)
 			{
-				m_deviceResources->Present();
+				int width = LOWORD(lParam);
+				int height = HIWORD(lParam);
+				app->m_deviceResources->SetLogicalSize(static_cast<float>(width), static_cast<float>(height));
+				if (app->m_main)
+				{
+					app->m_main->CreateWindowSizeDependentResources();
+				}
 			}
+			break;
+		default:
+			break;
 		}
-		else
-		{
-			CoreWindow::GetForCurrentThread()->Dispatcher->ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
-		}
+		return DefWindowProc(hwnd, uMsg, wParam, lParam);
 	}
 }
 
-// IFrameworkView 所必需的。
-// 终止事件不会导致调用 Uninitialize。如果在应用程序在前台运行时销毁 IFrameworkView
-// 类，则将调用该方法。
-void App::Uninitialize()
+App::App() : m_window(nullptr)
 {
 }
 
-// 应用程序生命周期事件处理程序。
-
-void App::OnActivated(CoreApplicationView^ applicationView, IActivatedEventArgs^ args)
+bool App::InitializeWindow(HINSTANCE hInstance, int nCmdShow)
 {
-	// Run() 在 CoreWindow 激活前将不会开始。
-	CoreWindow::GetForCurrentThread()->Activate();
-}
+	const wchar_t CLASS_NAME[] = L"EngineWindowClass";
 
-void App::OnSuspending(Platform::Object^ sender, SuspendingEventArgs^ args)
-{
-	// 在请求延期后异步保存应用程序状态。保留延期
-	// 表示应用程序正忙于执行挂起操作。
-	// 请注意，延期不是无限期的。在大约五秒后，
-	// 将强制应用程序退出。
-	SuspendingDeferral^ deferral = args->SuspendingOperation->GetDeferral();
+	WNDCLASS wc{};
+	wc.lpfnWndProc = WindowProc;
+	wc.hInstance = hInstance;
+	wc.lpszClassName = CLASS_NAME;
+	wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
 
-	create_task([this, deferral]()
+	RegisterClass(&wc);
+
+	RECT rect{ 0,0,1280,720 };
+	AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+
+	m_window = CreateWindowEx(
+		0,
+		CLASS_NAME,
+		L"Engine",
+		WS_OVERLAPPEDWINDOW,
+		CW_USEDEFAULT, CW_USEDEFAULT,
+		rect.right - rect.left,
+		rect.bottom - rect.top,
+		nullptr,
+		nullptr,
+		hInstance,
+		nullptr);
+
+	if (!m_window)
 	{
-        m_deviceResources->Trim();
+		return false;
+	}
 
-		// 在此处插入代码。
-
-		deferral->Complete();
-	});
+	SetWindowLongPtr(m_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+	ShowWindow(m_window, nCmdShow);
+	return true;
 }
 
-void App::OnResuming(Platform::Object^ sender, Platform::Object^ args)
+void App::ProcessInput(MSG& msg)
 {
-	// 还原在挂起时卸载的任何数据或状态。默认情况下，
-	// 在从挂起中恢复时，数据和状态会持续保留。请注意，
-	// 如果之前已终止应用程序，则不会发生此事件。
-
-	// 在此处插入代码。
+	switch (msg.message)
+	{
+	case WM_KEYDOWN:
+		m_userState->OnKeyDown(msg.wParam);
+		break;
+	case WM_KEYUP:
+		m_userState->OnKeyUp(msg.wParam);
+		break;
+	case WM_MOUSEMOVE:
+	{
+		static POINT lastPos = { 0,0 };
+		POINT current{ GET_X_LPARAM(msg.lParam), GET_Y_LPARAM(msg.lParam) };
+		m_userState->OnMouseMoved(current.x - lastPos.x, current.y - lastPos.y);
+		lastPos = current;
+		break;
+	}
+	default:
+		break;
+	}
 }
 
-// 窗口事件处理程序。
-
-void App::OnWindowSizeChanged(CoreWindow^ sender, WindowSizeChangedEventArgs^ args)
+int App::Run(HINSTANCE hInstance, int nCmdShow)
 {
-	m_deviceResources->SetLogicalSize(Size(sender->Bounds.Width, sender->Bounds.Height));
-	m_main->CreateWindowSizeDependentResources();
+	if (!InitializeWindow(hInstance, nCmdShow))
+	{
+		return -1;
+	}
+
+	RECT rect;
+	GetClientRect(m_window, &rect);
+	m_deviceResources = std::make_shared<DX::DeviceResources>();
+	m_deviceResources->SetWindow(m_window, rect.right - rect.left, rect.bottom - rect.top);
+
+	m_main = std::make_unique<EngineMain>(m_deviceResources);
+	m_userState = m_main->GetUserState();
+
+	MSG msg{};
+	bool running = true;
+	while (running)
+	{
+		while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+		{
+			if (msg.message == WM_QUIT)
+			{
+				running = false;
+				break;
+			}
+			ProcessInput(msg);
+			TranslateMessage(&msg);
+			DispatchMessage(&msg);
+		}
+
+		m_main->Update();
+		if (m_main->Render())
+		{
+			m_deviceResources->Present();
+		}
+	}
+
+	return static_cast<int>(msg.wParam);
 }
 
-void App::OnVisibilityChanged(CoreWindow^ sender, VisibilityChangedEventArgs^ args)
+int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR, int nCmdShow)
 {
-	m_windowVisible = args->Visible;
-}
-
-void App::OnWindowClosed(CoreWindow^ sender, CoreWindowEventArgs^ args)
-{
-	m_windowClosed = true;
-}
-
-// DisplayInformation 事件处理程序。
-
-void App::OnDpiChanged(DisplayInformation^ sender, Object^ args)
-{
-	// 注意: 在此处检索到的 LogicalDpi 值可能与应用的有效 DPI 不匹配
-	// 如果正在针对高分辨率设备对它进行缩放。在 DeviceResources 上设置 DPI 后，
-	// 应始终使用 GetDpi 方法进行检索。
-	// 有关详细信息，请参阅 DeviceResources.cpp。
-	m_deviceResources->SetDpi(sender->LogicalDpi);
-	m_main->CreateWindowSizeDependentResources();
-}
-
-void App::OnOrientationChanged(DisplayInformation^ sender, Object^ args)
-{
-	m_deviceResources->SetCurrentOrientation(sender->CurrentOrientation);
-	m_main->CreateWindowSizeDependentResources();
-}
-
-void App::OnDisplayContentsInvalidated(DisplayInformation^ sender, Object^ args)
-{
-	m_deviceResources->ValidateDevice();
+	App app;
+	return app.Run(hInstance, nCmdShow);
 }

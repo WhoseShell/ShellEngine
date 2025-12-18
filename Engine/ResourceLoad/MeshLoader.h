@@ -1,6 +1,7 @@
 #pragma once
-#include <ppltasks.h>
 #include "BaseLoader.h"
+#include <memory>
+#include <vector>
 
 namespace DX
 {
@@ -21,7 +22,7 @@ namespace DX
 	public:
 		MeshLoader(const Microsoft::WRL::ComPtr<ID3D11Device3>& d3dDevice);
 		void LoadMesh(
-			_In_ Platform::String^ filename,
+			_In_ const std::wstring& filename,
 			int vertexStride,
 			_Out_ ID3D11Buffer** vertexBuffer,
 			_Out_ ID3D11Buffer** indexBuffer,
@@ -36,10 +37,10 @@ namespace DX
 			_Out_opt_ uint32* vertexCount,
 			_Out_opt_ uint32* indexCount,
 			int vertexStride,
-			_In_opt_ Platform::String^ debugName
+			_In_opt_ const std::wstring& debugName
 		);
 
-		void LoadMesh(_In_ Platform::String^ filename, Platform::String ^ meshName, int vertexStride);
+		void LoadMesh(_In_ const std::wstring& filename, const std::wstring& meshName, int vertexStride);
 
 		std::vector<std::shared_ptr<Mesh>> meshPool;
 

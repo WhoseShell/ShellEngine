@@ -1,16 +1,7 @@
 #include "pch.h"
 #include "UserState.h"
 using namespace DirectX;
-using namespace Microsoft::WRL;
-using namespace Platform;
 using namespace std;
-using namespace Windows::UI::Core;
-using namespace Windows::UI::Input;
-using namespace Windows::UI;
-using namespace Windows::Foundation;
-using namespace Windows::Devices::Input;
-using namespace Windows::Gaming::Input;
-using namespace Windows::System;
 using namespace Engine;
 UserState::UserState() :
 	m_forward(false), 
@@ -21,58 +12,45 @@ UserState::UserState() :
 	m_down(false)
 {}
 
-void UserState::OnKeyDown(_In_ Windows::UI::Core::CoreWindow^ sender, _In_ Windows::UI::Core::KeyEventArgs^ args)
+void UserState::OnKeyDown(WPARAM key)
 {
-	Windows::System::VirtualKey Key;
-	Key = args->VirtualKey;
-
 	// Figure out the command from the keyboard.
-	if (Key == VirtualKey::W)
+	if (key == 'W')
 		m_forward = true;
-	if (Key == VirtualKey::S)
+	if (key == 'S')
 		m_back = true;
-	if (Key == VirtualKey::A)
+	if (key == 'A')
 		m_left = true;
-	if (Key == VirtualKey::D)
+	if (key == 'D')
 		m_right = true;
-	if (Key == VirtualKey::Q)
+	if (key == 'Q')
 		m_down = true;
-	if (Key == VirtualKey::E)
+	if (key == 'E')
 		m_up = true;
 }
 
-void UserState::OnKeyUp(_In_ Windows::UI::Core::CoreWindow^ sender, _In_ Windows::UI::Core::KeyEventArgs^ args)
+void UserState::OnKeyUp(WPARAM key)
 {
-	Windows::System::VirtualKey Key;
-	Key = args->VirtualKey;
-
 	// Figure out the command from the keyboard.
-	if (Key == VirtualKey::W)
+	if (key == 'W')
 		m_forward = false;
-	if (Key == VirtualKey::S)
+	if (key == 'S')
 		m_back = false;
-	if (Key == VirtualKey::A)
+	if (key == 'A')
 		m_left = false;
-	if (Key == VirtualKey::D)
+	if (key == 'D')
 		m_right = false;
-	if (Key == VirtualKey::Q)
+	if (key == 'Q')
 		m_down = false;
-	if (Key == VirtualKey::E)
+	if (key == 'E')
 		m_up = false;
 }
 
-void Engine::UserState::PointerMoved(Windows::UI::Core::CoreWindow^ sender, Windows::UI::Core::PointerEventArgs^ args)
+void Engine::UserState::OnMouseMoved(LONG dx, LONG dy)
 {
 	last_touch = current_touch;
-	current_touch.x = args->CurrentPoint->Position.X;
-	current_touch.y = args->CurrentPoint->Position.Y;
-}
-
-void Engine::UserState::OnMouseMoved(Windows::Devices::Input::MouseDevice ^ mouseDevice, Windows::Devices::Input::MouseEventArgs ^ args)
-{
-	last_touch = current_touch;
-	current_touch.x = args->MouseDelta.X;
-	current_touch.y = args->MouseDelta.Y;
+	current_touch.x = static_cast<float>(dx);
+	current_touch.y = static_cast<float>(dy);
 }
 
 bool UserState::getForward()

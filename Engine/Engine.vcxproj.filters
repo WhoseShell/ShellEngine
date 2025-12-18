@@ -175,10 +175,6 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <AppxManifest Include="Package.appxmanifest" />
-  </ItemGroup>
-  <ItemGroup>
-    <None Include="Engine_TemporaryKey.pfx" />
     <None Include="Assets\Mesh\cloth.bin">
       <Filter>Assets\Mesh</Filter>
     </None>
