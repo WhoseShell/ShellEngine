@@ -9,7 +9,7 @@ using namespace DX;
 MeshLoader::MeshLoader(const Microsoft::WRL::ComPtr<ID3D11Device3>& d3dDevice):BaseLoader(d3dDevice){}
 
 void MeshLoader::LoadMesh(
-	const std::wstring& filename, 
+	Platform::String ^ filename, 
 	int vertexStride,
 	ID3D11Buffer ** vertexBuffer, 
 	ID3D11Buffer ** indexBuffer, 
@@ -18,10 +18,10 @@ void MeshLoader::LoadMesh(
 )
 
 {
-	auto meshData = ReadData(filename);
+	Platform::Array<byte>^ meshData = ReadData(filename);
 
 	CreateMesh(
-		meshData.data(),
+		meshData->Data,
 		vertexBuffer,
 		indexBuffer,
 		vertexCount,
@@ -37,7 +37,7 @@ void MeshLoader::CreateMesh(
 	uint32 * vertexCount, 
 	uint32 * indexCount, 
 	int vertexStride,
-	const std::wstring& debugName)
+	Platform::String ^ debugName)
 {	
 	// The first 4 bytes of the BasicMesh format define the number of vertices in the mesh.
 	uint32 numVertices = *reinterpret_cast<uint32*>(meshData);
@@ -78,7 +78,9 @@ void MeshLoader::CreateMesh(
 			indexBuffer
 		)
 	);
-
+/*
+	SetDebugName(*vertexBuffer, Platform::String::Concat(debugName, "_VertexBuffer"));
+	SetDebugName(*indexBuffer, Platform::String::Concat(debugName, "_IndexBuffer"));*/
 
 	if (vertexCount != nullptr)
 	{
@@ -90,11 +92,11 @@ void MeshLoader::CreateMesh(
 	}
 }
 
-void DX::MeshLoader::LoadMesh(const std::wstring& filename, const std::wstring& meshName, int vertexStride)
+void DX::MeshLoader::LoadMesh(Platform::String ^ filename, Platform::String ^ meshName, int vertexStride)
 {
 	auto mesh = std::shared_ptr<Mesh>(new Mesh);
 	LoadMesh(filename, vertexStride, &mesh->vertexBuffer, &mesh->indexBuffer, &mesh->vertexCount, &mesh->indexCount);
-	mesh->name = meshName;
+	mesh->name = meshName->Data();
 	mesh->vertexStride = vertexStride;
 	meshPool.push_back(mesh);
 }

@@ -9,23 +9,23 @@ ShaderLoader::ShaderLoader(const Microsoft::WRL::ComPtr<ID3D11Device3>& d3dDevic
 
 };
 //https://docs.microsoft.com/zh-cn/windows/uwp/gaming/creating-shaders-and-drawing-primitives
-int ShaderLoader::LoadVertexShader(_In_ const std::wstring& filename, _In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[], _In_ uint32 layoutDescNumElements)
+int ShaderLoader::LoadVertexShader(_In_ Platform::String^ filename, _In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[], _In_ uint32 layoutDescNumElements)
 {
 	Microsoft::WRL::ComPtr<ID3D11VertexShader> vs;
 	allVertexShader.push_back(vs);
-	auto bytecode = ReadData(filename);
+	Platform::Array<byte>^ bytecode = ReadData(filename);
 	DX::ThrowIfFailed(
 		m_d3dDevice->CreateVertexShader(
-			bytecode.data(),
-			bytecode.size(),
+			bytecode->Data,
+			bytecode->Length,
 			nullptr,
 			&(allVertexShader[vertexShaderLoadCount])
 		)
 	);
 
 	CreateInputLayout(
-		bytecode.data(),
-		static_cast<uint32>(bytecode.size()),
+		bytecode->Data,
+		bytecode->Length,
 		layoutDesc,
 		layoutDescNumElements
 	);
@@ -34,17 +34,17 @@ int ShaderLoader::LoadVertexShader(_In_ const std::wstring& filename, _In_reads_
 	return vertexShaderLoadCount++;
 }
 
-int ShaderLoader::LoadPiexelShader(_In_ const std::wstring& filename)
+int ShaderLoader::LoadPiexelShader(_In_ Platform::String^ filename)
 {
 	Microsoft::WRL::ComPtr<ID3D11PixelShader> ps;
 	allPixelShader.push_back(ps);
 
-	auto bytecode = ReadData(filename);
+	Platform::Array<byte>^ bytecode = ReadData(filename);
 	
 		DX::ThrowIfFailed(
 			m_d3dDevice->CreatePixelShader(
-				bytecode.data(),
-				bytecode.size(),
+				bytecode->Data,
+				bytecode->Length,
 				nullptr,
 				&allPixelShader[pixelShaderLoadCount]
 			)
@@ -54,8 +54,8 @@ int ShaderLoader::LoadPiexelShader(_In_ const std::wstring& filename)
 }
 
 bool DX::ShaderLoader::LoadPSandVS(
-	_In_ const std::wstring& VSfilename, 
-	_In_ const std::wstring& PSfilename, 
+	_In_ Platform::String^ VSfilename, 
+	_In_ Platform::String^ PSfilename, 
 	_In_reads_opt_(layoutDescNumElements) D3D11_INPUT_ELEMENT_DESC layoutDesc[], 
 	_In_ uint32 layoutDescNumElements, 
 	/*_In_opt_ std::vector<int>& count,*/
@@ -135,5 +135,6 @@ void ShaderLoader::CreateInputLayout(
 		);
 	}
 }
+
 
 
